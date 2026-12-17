@@ -88,12 +88,12 @@ describe("real Celo fee-abstracted USDC payment", () => {
     const reasons = result.type === "verdict" ? result.verdict.reasons : [];
     const text = reasons.join(" ");
     expect(kind, `${lookAlikeUsdcTx} ${kind} ${text}`).toBe("NOT PAID");
-    expect(text).toContain(
-      "A token named USDC reached your address, but it is not the official USDC contract.",
-    );
-    expect(text).toContain("0x2a36…8fa7");
-    expect(text).not.toContain("The token is the official USDC contract.");
-    expect(text).not.toContain("It was sent to a different address.");
+    expect(reasons).toEqual([
+      "The transaction is confirmed.",
+      "A token named USDC reached your address, but it is not the official USDC contract. (0x2a36…8fa7)",
+      "No official USDC reached your address.",
+      expect.stringMatching(/^It happened at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\.$/),
+    ]);
   }, 90_000);
 
   it("says NOT PAID when the transaction failed", async () => {

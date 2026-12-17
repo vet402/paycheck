@@ -96,9 +96,16 @@ export function decide(input: DecideInput): Verdict {
   }
 
   if (lookAlike) {
-    const credited = sumTo(read.transfers, lookAlike, recipient);
-    const enough = credited >= input.expectedAtomic;
-    return explained("NOT PAID", lookAlikeReason(label, lookAlike), true, enough, when, label, explorer);
+    return {
+      kind: "NOT PAID",
+      explorer,
+      reasons: [
+        "The transaction is confirmed.",
+        lookAlikeReason(label, lookAlike),
+        `No official ${label} reached your address.`,
+        when,
+      ],
+    };
   }
 
   if (asset !== null && asset !== official) {

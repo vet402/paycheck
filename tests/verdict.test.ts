@@ -88,13 +88,12 @@ describe("decide", () => {
       }),
     );
     expect(verdict.kind).toBe("NOT PAID");
-    expect(verdict.reasons.join(" ")).toContain(
-      "A token named USDC reached your address, but it is not the official USDC contract.",
-    );
-    expect(verdict.reasons.join(" ")).toContain("0x9999…9999");
-    expect(verdict.reasons).toContain("It was sent to your address.");
-    expect(verdict.reasons).not.toContain("It was sent to a different address.");
-    expect(verdict.reasons).not.toContain("The token is the official USDC contract.");
+    expect(verdict.reasons).toEqual([
+      "The transaction is confirmed.",
+      "A token named USDC reached your address, but it is not the official USDC contract. (0x9999…9999)",
+      "No official USDC reached your address.",
+      "It happened at 2026-12-17 05:41 UTC.",
+    ]);
   });
 
   it("does not claim official USDC when only a same-symbol look-alike reached the recipient", () => {
@@ -115,9 +114,12 @@ describe("decide", () => {
       }),
     );
     expect(verdict.kind).toBe("NOT PAID");
-    expect(verdict.reasons.join(" ")).toContain("0x2a36…8fa7");
-    expect(verdict.reasons).not.toContain("The token is the official USDC contract.");
-    expect(verdict.reasons).not.toContain("It was sent to a different address.");
+    expect(verdict.reasons).toEqual([
+      "The transaction is confirmed.",
+      "A token named USDC reached your address, but it is not the official USDC contract. (0x2a36…8fa7)",
+      "No official USDC reached your address.",
+      "It happened at 2026-12-17 05:41 UTC.",
+    ]);
   });
 
   it("says CHECK AGAIN and never PAID when the sources disagree", () => {
