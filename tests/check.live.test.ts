@@ -47,6 +47,8 @@ async function findSingleUsdcTransfer(): Promise<{ hash: string; to: string; amo
 
 const feeAbstracted = "0x63233a545945544f827d05002a7e57b06ebe4e5e6016353e9e63d43e385874b2";
 const failedFeeAbstracted = "0x11317bc2efaef51c3ee6f9ce2c07124d15a70dfbd67b9aabfe2d48dbd58b0256";
+const lookAlikeUsdcTx = "0xc33bc0bef60cf8ef00bff65e74c2bc4d2b90e1370a138b22e9a362b7cc5615c2";
+const lookAlikeRecipient = "0xcd1d049abdff6d1781d419ca7a897c389f2440e5";
 const feeRecipient = "0xcd437749e43a154c07f3553504c68fbfd56b8778";
 const nobody = "0x1111111111111111111111111111111111111111";
 
@@ -72,6 +74,26 @@ describe("real Celo fee-abstracted USDC payment", () => {
     expect(paidKind, `${feeAbstracted} paid=${paidKind}`).toBe("PAID");
     expect(unpaidKind, `${feeAbstracted} unpaid=${unpaidKind} ${unpaidReason}`).toBe("NOT PAID");
     expect(unpaidReason).toContain("It was sent to a different address.");
+  }, 90_000);
+
+  it("says NOT PAID for a same-symbol USDC look-alike, not official wording", async () => {
+    const result = await checkPayment({
+      txInput: lookAlikeUsdcTx,
+      recipient: lookAlikeRecipient,
+      expectedAmount: "0.3",
+      token: "USDC",
+      network: "celo",
+    });
+    const kind = result.type === "verdict" ? result.verdict.kind : result.message;
+    const reasons = result.type === "verdict" ? result.verdict.reasons : [];
+    const text = reasons.join(" ");
+    expect(kind, `${lookAlikeUsdcTx} ${kind} ${text}`).toBe("NOT PAID");
+    expect(text).toContain(
+      "A token named USDC reached your address, but it is not the official USDC contract.",
+    );
+    expect(text).toContain("0x2a36…8fa7");
+    expect(text).not.toContain("The token is the official USDC contract.");
+    expect(text).not.toContain("It was sent to a different address.");
   }, 90_000);
 
   it("says NOT PAID when the transaction failed", async () => {

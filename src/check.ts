@@ -1,6 +1,6 @@
 import { parseHumanAmount } from "./money";
 import { parseAddress, parseTxInput } from "./parse";
-import { readChain } from "./rpc";
+import { lookAlikeToRecipient, readChain } from "./rpc";
 import { CHAINS, TOKEN_LABEL, tokenOn, type ChainName, type TokenId } from "./tokens";
 import type { ChainRead, Verdict, VetProof } from "./types";
 import { decide } from "./verdict";
@@ -90,6 +90,11 @@ export async function checkPayment(request: CheckRequest, deps: CheckDeps = defa
     const amount = parseHumanAmount(shape, info.decimals);
     if (!amount.ok) return { type: "input", message: amount.reason };
     const vet = await deps.prove(CHAINS[chain].eip155, parsed.hash);
+    const chainRead = hits[0].read;
+    const lookAlikeContract =
+      chainRead.ok && chainRead.state === "mined" && chainRead.status === "success"
+        ? await lookAlikeToRecipient(chain, request.token, recipient, chainRead.transfers)
+        : null;
     return {
       type: "verdict",
       verdict: decide({
@@ -99,7 +104,8 @@ export async function checkPayment(request: CheckRequest, deps: CheckDeps = defa
         expectedAtomic: amount.atomic,
         hash: parsed.hash,
         vet,
-        chainRead: hits[0].read,
+        chainRead,
+        lookAlikeContract,
       }),
     };
   }

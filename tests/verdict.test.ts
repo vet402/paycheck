@@ -84,10 +84,40 @@ describe("decide", () => {
       input({
         vet: proof({ asset: fake }),
         chainRead: mined([transfer({ token: fake })]),
+        lookAlikeContract: fake,
       }),
     );
     expect(verdict.kind).toBe("NOT PAID");
-    expect(verdict.reasons).toContain("The token is not the official USDC contract.");
+    expect(verdict.reasons.join(" ")).toContain(
+      "A token named USDC reached your address, but it is not the official USDC contract.",
+    );
+    expect(verdict.reasons.join(" ")).toContain("0x9999…9999");
+    expect(verdict.reasons).toContain("It was sent to your address.");
+    expect(verdict.reasons).not.toContain("It was sent to a different address.");
+    expect(verdict.reasons).not.toContain("The token is the official USDC contract.");
+  });
+
+  it("does not claim official USDC when only a same-symbol look-alike reached the recipient", () => {
+    const lookAlike = "0x2a3684e9dc20b857375ea04235f2f7edbe818fa7";
+    const verdict = decide(
+      input({
+        recipient: "0xcd1d049abdff6d1781d419ca7a897c389f2440e5",
+        expectedAtomic: 300_000n,
+        vet: proof({ from: null, to: null, asset: null, amount: null }),
+        chainRead: mined([
+          transfer({
+            token: lookAlike,
+            to: "0xcd1d049abdff6d1781d419ca7a897c389f2440e5",
+            amount: 311_546n,
+          }),
+        ]),
+        lookAlikeContract: lookAlike,
+      }),
+    );
+    expect(verdict.kind).toBe("NOT PAID");
+    expect(verdict.reasons.join(" ")).toContain("0x2a36…8fa7");
+    expect(verdict.reasons).not.toContain("The token is the official USDC contract.");
+    expect(verdict.reasons).not.toContain("It was sent to a different address.");
   });
 
   it("says CHECK AGAIN and never PAID when the sources disagree", () => {

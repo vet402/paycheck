@@ -1,3 +1,4 @@
+import { shortenAddress } from "./rpc";
 import { formatUtc } from "./money";
 import { CHAINS, TOKEN_LABEL, tokenOn, type ChainName, type TokenId } from "./tokens";
 import type { ChainRead, Transfer, Verdict, VetProof } from "./types";
@@ -10,6 +11,8 @@ export type DecideInput = {
   hash: string;
   vet: VetProof;
   chainRead: ChainRead;
+  /** Set when a non-official contract with a matching symbol() credited the recipient. */
+  lookAlikeContract?: string | null;
 };
 
 const DISAGREE = "The two checks disagree. Check again. This is not marked paid.";
@@ -81,6 +84,7 @@ export function decide(input: DecideInput): Verdict {
   }
 
   const received = sumTo(read.transfers, official, recipient);
+  const lookAlike = input.lookAlikeContract?.toLowerCase() ?? null;
   const when =
     read.timestamp === null
       ? "The time could not be read."
@@ -88,17 +92,27 @@ export function decide(input: DecideInput): Verdict {
 
   if (received > 0n) {
     const enough = received >= input.expectedAtomic;
-    return explained(enough ? "PAID" : "NOT PAID", true, true, enough, when, label, explorer);
+    return explained(enough ? "PAID" : "NOT PAID", "official", true, enough, when, label, explorer);
+  }
+
+  if (lookAlike) {
+    const credited = sumTo(read.transfers, lookAlike, recipient);
+    const enough = credited >= input.expectedAtomic;
+    return explained("NOT PAID", lookAlikeReason(label, lookAlike), true, enough, when, label, explorer);
   }
 
   if (asset !== null && asset !== official) {
     const other = sumTo(read.transfers, asset, recipient);
     const toUser = to === null ? other > 0n : to === recipient;
     const enough = (amount ?? other) >= input.expectedAtomic;
-    return explained("NOT PAID", false, toUser, enough, when, label, explorer);
+    return explained("NOT PAID", "not_official", toUser, enough, when, label, explorer);
   }
 
-  return explained("NOT PAID", true, false, false, when, label, explorer);
+  return explained("NOT PAID", "not_official", false, false, when, label, explorer);
+}
+
+function lookAlikeReason(label: string, contract: string): string {
+  return `A token named ${label} reached your address, but it is not the official ${label} contract. (${shortenAddress(contract)})`;
 }
 
 function opinionAgrees(
@@ -127,21 +141,26 @@ function sumTo(transfers: Transfer[], token: string, to: string): bigint {
 
 function explained(
   kind: "PAID" | "NOT PAID",
-  tokenOk: boolean,
+  tokenLine: "official" | "not_official" | string,
   toUser: boolean,
   enough: boolean,
   when: string,
   label: string,
   explorer: string,
 ): Verdict {
+  const tokenReason =
+    tokenLine === "official"
+      ? `The token is the official ${label} contract.`
+      : tokenLine === "not_official"
+        ? `The token is not the official ${label} contract.`
+        : tokenLine;
+
   return {
     kind,
     explorer,
     reasons: [
       "The transaction is confirmed.",
-      tokenOk
-        ? `The token is the official ${label} contract.`
-        : `The token is not the official ${label} contract.`,
+      tokenReason,
       toUser ? "It was sent to your address." : "It was sent to a different address.",
       enough ? "The amount is at least what you expected." : "The amount is less than what you expected.",
       when,
