@@ -45,6 +45,50 @@ async function findSingleUsdcTransfer(): Promise<{ hash: string; to: string; amo
   throw new Error("no single-transfer Celo USDC transaction in the recent logs");
 }
 
+const feeAbstracted = "0x63233a545945544f827d05002a7e57b06ebe4e5e6016353e9e63d43e385874b2";
+const failedFeeAbstracted = "0x11317bc2efaef51c3ee6f9ce2c07124d15a70dfbd67b9aabfe2d48dbd58b0256";
+const feeRecipient = "0xcd437749e43a154c07f3553504c68fbfd56b8778";
+const nobody = "0x1111111111111111111111111111111111111111";
+
+describe("real Celo fee-abstracted USDC payment", () => {
+  it("says PAID for the USDC recipient and NOT PAID for another address", async () => {
+    const paid = await checkPayment({
+      txInput: feeAbstracted,
+      recipient: feeRecipient,
+      expectedAmount: "0.001",
+      token: "USDC",
+      network: "celo",
+    });
+    const unpaid = await checkPayment({
+      txInput: feeAbstracted,
+      recipient: nobody,
+      expectedAmount: "0.001",
+      token: "USDC",
+      network: "celo",
+    });
+    const paidKind = paid.type === "verdict" ? paid.verdict.kind : paid.message;
+    const unpaidKind = unpaid.type === "verdict" ? unpaid.verdict.kind : unpaid.message;
+    const unpaidReason = unpaid.type === "verdict" ? unpaid.verdict.reasons.join(" ") : unpaid.message;
+    expect(paidKind, `${feeAbstracted} paid=${paidKind}`).toBe("PAID");
+    expect(unpaidKind, `${feeAbstracted} unpaid=${unpaidKind} ${unpaidReason}`).toBe("NOT PAID");
+    expect(unpaidReason).toContain("It was sent to a different address.");
+  }, 90_000);
+
+  it("says NOT PAID when the transaction failed", async () => {
+    const result = await checkPayment({
+      txInput: failedFeeAbstracted,
+      recipient: feeRecipient,
+      expectedAmount: "0.001",
+      token: "USDC",
+      network: "celo",
+    });
+    const kind = result.type === "verdict" ? result.verdict.kind : result.message;
+    const reasons = result.type === "verdict" ? result.verdict.reasons.join(" ") : result.message;
+    expect(kind, `${failedFeeAbstracted} ${kind} ${reasons}`).toBe("NOT PAID");
+    expect(reasons).toContain("The transaction failed.");
+  }, 90_000);
+});
+
 describe("real Celo USDC payment", () => {
   it("says PAID for the recipient and NOT PAID for someone else", async () => {
     const tx = await findSingleUsdcTransfer();

@@ -124,4 +124,100 @@ describe("decide", () => {
     expect(verdict.kind).toBe("NOT PAID");
     expect(verdict.reasons).toEqual(["The transaction failed."]);
   });
+
+  it("says NOT PAID when the receipt failed even if the payment reader says confirmed", () => {
+    const verdict = decide(
+      input({
+        chainRead: { ok: true, state: "mined", status: "failed", transfers: [transfer()], timestamp: null },
+      }),
+    );
+    expect(verdict.kind).toBe("NOT PAID");
+    expect(verdict.reasons).toEqual(["The transaction failed."]);
+  });
+
+  it("says NOT PAID when the payment reader says failed even if the receipt succeeded", () => {
+    const verdict = decide(
+      input({
+        vet: proof({ status: "failed" }),
+      }),
+    );
+    expect(verdict.kind).toBe("NOT PAID");
+    expect(verdict.reasons).toEqual(["The transaction failed."]);
+  });
+
+  it("sums official-token credits to the receiving address and ignores other logs", () => {
+    const other = "0x" + "99".repeat(20);
+    const verdict = decide(
+      input({
+        expectedAtomic: 1_000n,
+        vet: proof({ from: null, to: null, asset: null, amount: null }),
+        chainRead: mined([
+          transfer({ to: other, amount: 5_000n }),
+          transfer({ token: "0x" + "77".repeat(20), amount: 9_000n }),
+          transfer({ amount: 600n }),
+          transfer({ amount: 500n }),
+        ]),
+      }),
+    );
+    expect(verdict.kind).toBe("PAID");
+    expect(verdict.reasons).toContain("It was sent to your address.");
+    expect(verdict.reasons).toContain("The amount is at least what you expected.");
+  });
+
+  it("says the fee-abstracted Celo USDC payment was paid to the recipient", () => {
+    const paid = decide(
+      input({
+        recipient: "0xCD437749e43a154c07f3553504c68fbfd56B8778",
+        expectedAtomic: 1_000n,
+        hash: feeAbstractedHash,
+        vet: proof({
+          tx: feeAbstractedHash,
+          from: feePayer,
+          to: "0x0000000000000000000000000000000000000000",
+          asset: usdc.address,
+          amount: 3_049n,
+          explorer: `https://celoscan.io/tx/${feeAbstractedHash}`,
+        }),
+        chainRead: mined(feeAbstractedTransfers()),
+      }),
+    );
+    expect(paid.kind).toBe("PAID");
+    expect(paid.reasons).toContain("It was sent to your address.");
+
+    const unpaid = decide(
+      input({
+        recipient: "0x1111111111111111111111111111111111111111",
+        expectedAtomic: 1_000n,
+        hash: feeAbstractedHash,
+        vet: proof({
+          tx: feeAbstractedHash,
+          from: null,
+          to: null,
+          asset: null,
+          amount: null,
+          explorer: `https://celoscan.io/tx/${feeAbstractedHash}`,
+        }),
+        chainRead: mined(feeAbstractedTransfers()),
+      }),
+    );
+    expect(unpaid.kind).toBe("NOT PAID");
+    expect(unpaid.reasons).toContain("It was sent to a different address.");
+  });
 });
+
+const feeAbstractedHash = "0x63233a545945544f827d05002a7e57b06ebe4e5e6016353e9e63d43e385874b2";
+const feePayer = "0xe80957908ba3f602d26a448311db9d4b9b7eb3de";
+const feeRecipient = "0xcd437749e43a154c07f3553504c68fbfd56b8778";
+
+function feeAbstractedTransfers(): Transfer[] {
+  const usdt = "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e";
+  const zero = "0x0000000000000000000000000000000000000000";
+  const feeSink = "0x4200000000000000000000000000000000000011";
+  return [
+    { token: usdc.address.toLowerCase(), from: feePayer, to: zero, amount: 3_049n },
+    { token: usdt, from: "0xfb4863fc2fe52a8131696e4a3a86676cff40a806", to: feePayer, amount: 4_788n },
+    { token: usdc.address.toLowerCase(), from: zero, to: feePayer, amount: 3_049n },
+    { token: usdc.address.toLowerCase(), from: feePayer, to: feeSink, amount: 0n },
+    { token: usdc.address.toLowerCase(), from: feePayer, to: feeRecipient, amount: 2_476n },
+  ];
+}

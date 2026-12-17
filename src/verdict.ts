@@ -1,6 +1,6 @@
 import { formatUtc } from "./money";
 import { CHAINS, TOKEN_LABEL, tokenOn, type ChainName, type TokenId } from "./tokens";
-import type { ChainRead, Verdict, VetProof } from "./types";
+import type { ChainRead, Transfer, Verdict, VetProof } from "./types";
 
 export type DecideInput = {
   chain: ChainName;
@@ -65,10 +65,7 @@ export function decide(input: DecideInput): Verdict {
   }
 
   if (read.status === "failed" || input.vet.status === "failed") {
-    if (read.status === "failed" && input.vet.status === "failed") {
-      return { kind: "NOT PAID", reasons: ["The transaction failed."], explorer };
-    }
-    return again([DISAGREE], explorer);
+    return { kind: "NOT PAID", reasons: ["The transaction failed."], explorer };
   }
   if (input.vet.status !== "confirmed") {
     return again([DISAGREE], explorer);
@@ -78,41 +75,76 @@ export function decide(input: DecideInput): Verdict {
   const to = input.vet.to?.toLowerCase() ?? null;
   const from = input.vet.from?.toLowerCase() ?? null;
   const amount = input.vet.amount;
-  if (!asset || !to || amount === null) {
-    return again(
-      ["Could not check. The payment reader sent an incomplete answer. This is not marked not paid."],
-      explorer,
-    );
+  const recipient = input.recipient.toLowerCase();
+  if (!opinionAgrees(read.transfers, { asset, to, from, amount })) {
+    return again([DISAGREE], explorer);
   }
 
-  const match = read.transfers.find(
-    (transfer) =>
-      transfer.token === asset &&
-      transfer.to === to &&
-      transfer.amount === amount &&
-      (from === null || transfer.from === from),
-  );
-  if (!match) return again([DISAGREE], explorer);
-
-  const tokenOk = asset === official;
-  const toUser = to === input.recipient.toLowerCase();
-  const enough = amount >= input.expectedAtomic;
+  const received = sumTo(read.transfers, official, recipient);
   const when =
     read.timestamp === null
       ? "The time could not be read."
       : `It happened at ${formatUtc(read.timestamp)}.`;
-  const reasons = [
-    "The transaction is confirmed.",
-    tokenOk
-      ? `The token is the official ${label} contract.`
-      : `The token is not the official ${label} contract.`,
-    toUser ? "It was sent to your address." : "It was sent to a different address.",
-    enough ? "The amount is at least what you expected." : "The amount is less than what you expected.",
-    when,
-  ];
 
-  if (tokenOk && toUser && enough) {
-    return { kind: "PAID", reasons, explorer };
+  if (received > 0n) {
+    const enough = received >= input.expectedAtomic;
+    return explained(enough ? "PAID" : "NOT PAID", true, true, enough, when, label, explorer);
   }
-  return { kind: "NOT PAID", reasons, explorer };
+
+  if (asset !== null && asset !== official) {
+    const other = sumTo(read.transfers, asset, recipient);
+    const toUser = to === null ? other > 0n : to === recipient;
+    const enough = (amount ?? other) >= input.expectedAtomic;
+    return explained("NOT PAID", false, toUser, enough, when, label, explorer);
+  }
+
+  return explained("NOT PAID", true, false, false, when, label, explorer);
+}
+
+function opinionAgrees(
+  transfers: Transfer[],
+  opinion: { asset: string | null; to: string | null; from: string | null; amount: bigint | null },
+): boolean {
+  if (opinion.asset === null && opinion.to === null && opinion.from === null && opinion.amount === null) {
+    return true;
+  }
+  return transfers.some(
+    (transfer) =>
+      (opinion.asset === null || transfer.token === opinion.asset) &&
+      (opinion.to === null || transfer.to === opinion.to) &&
+      (opinion.from === null || transfer.from === opinion.from) &&
+      (opinion.amount === null || transfer.amount === opinion.amount),
+  );
+}
+
+function sumTo(transfers: Transfer[], token: string, to: string): bigint {
+  let total = 0n;
+  for (const transfer of transfers) {
+    if (transfer.token === token && transfer.to === to) total += transfer.amount;
+  }
+  return total;
+}
+
+function explained(
+  kind: "PAID" | "NOT PAID",
+  tokenOk: boolean,
+  toUser: boolean,
+  enough: boolean,
+  when: string,
+  label: string,
+  explorer: string,
+): Verdict {
+  return {
+    kind,
+    explorer,
+    reasons: [
+      "The transaction is confirmed.",
+      tokenOk
+        ? `The token is the official ${label} contract.`
+        : `The token is not the official ${label} contract.`,
+      toUser ? "It was sent to your address." : "It was sent to a different address.",
+      enough ? "The amount is at least what you expected." : "The amount is less than what you expected.",
+      when,
+    ],
+  };
 }
