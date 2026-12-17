@@ -50,7 +50,7 @@ npm run preview
 
 ## Credits
 
-- [vet402 check_payment_proof](https://vet402.com/mcp) — read-only, no key
+- [vet402 check_payment_proof](https://vet402.com/mcp): read-only, no key
 - Celo public RPC: https://forno.celo.org
 - Base public RPC: https://mainnet.base.org
 - [Vite](https://vite.dev) builds the static site
