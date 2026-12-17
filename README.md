@@ -15,7 +15,7 @@ Paycheck asks vet402 `check_payment_proof` and reads the transaction receipt fro
 - the money went to the address you typed
 - the amount is at least what you expected
 
-If the two sources disagree, Paycheck says CHECK AGAIN and does not say PAID. If a source does not answer, it says it could not check. That is not the same as not paid. A transaction that is not on the chain yet gets the same treatment: check again, do not treat it as unpaid.
+If either source says the transaction failed, Paycheck says NOT PAID. If the two sources disagree on anything else, Paycheck says CHECK AGAIN and does not say PAID. If a source does not answer, it says it could not check. That is not the same as not paid. A transaction that is not on the chain yet gets the same treatment: check again, do not treat it as unpaid.
 
 An ajo circle (name, amount, token, network, collector address, member names) lives in the link itself, so it can be shared on WhatsApp. Open the link, paste each member's transaction, and this phone remembers who is verified for the round.
 
