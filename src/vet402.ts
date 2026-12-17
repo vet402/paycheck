@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./fetchTimeout";
 import type { VetProof, VetStatus } from "./types";
 
 export const VET402_URL = "https://vet402.com/mcp";
@@ -82,23 +83,28 @@ export async function checkPaymentProof(
   fetchImpl: typeof fetch = fetch,
 ): Promise<VetProof> {
   try {
-    const response = await fetchImpl(VET402_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": "2025-03-26",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "check_payment_proof",
-          arguments: { network, transaction },
+    const response = await fetchWithTimeout(
+      VET402_URL,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-03-26",
         },
-      }),
-    });
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "check_payment_proof",
+            arguments: { network, transaction },
+          },
+        }),
+      },
+      undefined,
+      fetchImpl,
+    );
     if (!response.ok) return { ok: false, error: "unreachable" };
     return proofFromMcp(parseMcpBody(await response.text()));
   } catch {

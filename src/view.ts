@@ -63,7 +63,8 @@ function resultBlock(result: CheckResult | null): string {
   }
   const { verdict } = result;
   const link = safeHttpUrl(verdict.explorer);
-  const reasons = verdict.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("");
+  const lines = Array.isArray(verdict.reasons) ? verdict.reasons : [];
+  const reasons = lines.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("");
   const explorer = link ? `<p><a href="${escapeHtml(link)}">Open the transaction</a></p>` : "";
   return `<section class="stamp" data-verdict="${escapeHtml(verdict.kind)}" role="status">
     <h2>${escapeHtml(verdict.kind)}</h2>

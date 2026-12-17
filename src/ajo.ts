@@ -1,3 +1,4 @@
+import type { CheckRequest } from "./check";
 import { parseAddress } from "./parse";
 import { parseHumanAmount } from "./money";
 import { tokenOn, type ChainName, type TokenId } from "./tokens";
@@ -98,13 +99,39 @@ export function pickMemberResult<T>(
   return saved;
 }
 
+const VERDICT_KINDS: readonly VerdictKind[] = ["PAID", "NOT PAID", "CHECK AGAIN"];
+
+function normalizeSavedCheck(value: unknown): SavedCheck | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as SavedCheck;
+  if (typeof row.tx !== "string" || typeof row.at !== "string") return null;
+  if (!VERDICT_KINDS.includes(row.kind)) return null;
+  if (!Array.isArray(row.reasons) || !row.reasons.every((reason) => typeof reason === "string")) return null;
+  return row;
+}
+
+export function memberCheckRequest(circle: Circle, txInput: string): CheckRequest {
+  return {
+    txInput,
+    recipient: circle.collector,
+    expectedAmount: circle.amount,
+    token: circle.token,
+    network: circle.chain,
+  };
+}
+
 export function loadChecks(storage: StorageLike, code: string): Record<string, SavedCheck> {
   const raw = storage.getItem(storageKey(code));
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
-    return parsed as Record<string, SavedCheck>;
+    const out: Record<string, SavedCheck> = {};
+    for (const [member, value] of Object.entries(parsed)) {
+      const check = normalizeSavedCheck(value);
+      if (check) out[member] = check;
+    }
+    return out;
   } catch {
     return {};
   }

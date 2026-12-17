@@ -4,6 +4,7 @@ import {
   decodeCircle,
   encodeCircle,
   loadChecks,
+  memberCheckRequest,
   pickMemberResult,
   saveCheck,
   type StorageLike,
@@ -61,6 +62,30 @@ describe("ajo circle links", () => {
 
   it("rejects a broken code", () => {
     expect(decodeCircle("not-a-circle")).toBeNull();
+  });
+
+  it("builds a member check request from a circle", () => {
+    const made = createCircle(draft);
+    if (!made.ok) throw new Error("circle");
+    expect(memberCheckRequest(made.circle, "0x" + "cd".repeat(32))).toEqual({
+      txInput: "0x" + "cd".repeat(32),
+      recipient: draft.collector.toLowerCase(),
+      expectedAmount: "5",
+      token: "cUSD",
+      network: "celo",
+    });
+  });
+
+  it("ignores broken saved checks in storage", () => {
+    const made = createCircle(draft);
+    if (!made.ok) throw new Error("circle");
+    const code = encodeCircle(made.circle);
+    const storage = memory();
+    storage.setItem(
+      `paycheck:circle:${code}`,
+      JSON.stringify({ Ada: { tx: "0xab", kind: "PAID", reasons: "not-an-array", at: "x" } }),
+    );
+    expect(loadChecks(storage, code)).toEqual({});
   });
 
   it("hides a saved result while a new check has not come back", () => {

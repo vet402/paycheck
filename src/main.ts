@@ -3,6 +3,7 @@ import {
   decodeCircle,
   encodeCircle,
   loadChecks,
+  memberCheckRequest,
   pickMemberResult,
   saveCheck,
   type StorageLike,
@@ -40,6 +41,17 @@ const memberTx = new Map<string, string>();
 const memberBusy = new Set<string>();
 const memberResult = new Map<string, CheckResult | null>();
 let notice: string | null = null;
+
+const CHECK_MEMBER_TIMEOUT_MS = 60_000;
+
+const memberCouldNotCheck: CheckResult = {
+  type: "verdict",
+  verdict: {
+    kind: "CHECK AGAIN",
+    reasons: ["Could not check. Something went wrong on this phone. This is not marked not paid."],
+    explorer: null,
+  },
+};
 
 function browserStorage(): { storage: StorageLike; persistent: boolean } {
   try {
@@ -119,16 +131,91 @@ function model(): ViewModel {
 }
 
 function draw(): void {
-  app!.innerHTML = renderApp(model());
-  bind();
+  try {
+    app!.innerHTML = renderApp(model());
+  } catch {
+    memberBusy.clear();
+    checkBusy = false;
+    notice = "Could not update the screen. Try again.";
+    app!.innerHTML = renderApp(model());
+  }
 }
 
-function bind(): void {
-  const checkForm = document.querySelector<HTMLFormElement>("#check-form");
-  checkForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
+async function runWithTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function syncAjoDraftFrom(form: HTMLFormElement): void {
+  const data = new FormData(form);
+  const chain = String(data.get("chain") ?? "celo") as ChainName;
+  let token = String(data.get("token") ?? "USDC") as TokenId;
+  if (!tokenOn(chain, token)) token = "USDC";
+  draft.name = String(data.get("name") ?? "");
+  draft.amount = String(data.get("amount") ?? "");
+  draft.chain = chain;
+  draft.token = token;
+  draft.collector = String(data.get("collector") ?? "");
+  draft.names = String(data.get("names") ?? "");
+}
+
+function startMemberCheck(code: string, memberName: string, tx: string): void {
+  const key = `${code}:${memberName}`;
+  if (memberBusy.has(key)) return;
+  const circle = decodeCircle(code);
+  if (!circle) return;
+
+  memberTx.set(key, tx);
+  memberBusy.add(key);
+  memberResult.set(key, null);
+  notice = null;
+  draw();
+
+  void (async () => {
+    try {
+      const outcome = await runWithTimeout(
+        checkPayment(memberCheckRequest(circle, tx)),
+        CHECK_MEMBER_TIMEOUT_MS,
+      );
+      const result =
+        outcome === "timeout"
+          ? memberCouldNotCheck
+          : outcome;
+      memberResult.set(key, result);
+      if (result.type === "verdict") {
+        saveCheck(store.storage, code, memberName, {
+          tx,
+          kind: result.verdict.kind,
+          reasons: result.verdict.reasons,
+          at: new Date().toISOString(),
+        });
+      }
+    } catch {
+      memberResult.set(key, memberCouldNotCheck);
+    } finally {
+      memberBusy.delete(key);
+      draw();
+    }
+  })();
+}
+
+function onSubmit(event: Event): void {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  event.preventDefault();
+
+  if (form.id === "check-form") {
     if (checkBusy) return;
-    const data = new FormData(checkForm);
+    const data = new FormData(form);
     checkFields.tx = String(data.get("tx") ?? "");
     checkFields.recipient = String(data.get("recipient") ?? "");
     checkFields.amount = String(data.get("amount") ?? "");
@@ -145,46 +232,17 @@ function bind(): void {
           token: checkFields.token,
         });
       } catch {
-        checkResult = {
-          type: "verdict",
-          verdict: {
-            kind: "CHECK AGAIN",
-            reasons: ["Could not check. Something went wrong on this phone. This is not marked not paid."],
-            explorer: null,
-          },
-        };
+        checkResult = memberCouldNotCheck;
       } finally {
         checkBusy = false;
         draw();
       }
     })();
-  });
+    return;
+  }
 
-  const ajoForm = document.querySelector<HTMLFormElement>("#ajo-form");
-  ajoForm?.addEventListener("input", () => {
-    const data = new FormData(ajoForm);
-    const chain = String(data.get("chain") ?? "celo") as ChainName;
-    let token = String(data.get("token") ?? "USDC") as TokenId;
-    if (!tokenOn(chain, token)) token = "USDC";
-    draft.name = String(data.get("name") ?? "");
-    draft.amount = String(data.get("amount") ?? "");
-    draft.chain = chain;
-    draft.token = token;
-    draft.collector = String(data.get("collector") ?? "");
-    draft.names = String(data.get("names") ?? "");
-  });
-  ajoForm?.addEventListener("change", () => {
-    draw();
-  });
-  ajoForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const data = new FormData(ajoForm);
-    draft.name = String(data.get("name") ?? "");
-    draft.amount = String(data.get("amount") ?? "");
-    draft.chain = String(data.get("chain") ?? "celo") as ChainName;
-    draft.token = String(data.get("token") ?? "USDC") as TokenId;
-    draft.collector = String(data.get("collector") ?? "");
-    draft.names = String(data.get("names") ?? "");
+  if (form.id === "ajo-form") {
+    syncAjoDraftFrom(form);
     if (!tokenOn(draft.chain, draft.token)) draft.token = "USDC";
     const made = createCircle(draft);
     if (!made.ok) {
@@ -193,81 +251,60 @@ function bind(): void {
       return;
     }
     draftMessage = null;
-    const code = encodeCircle(made.circle);
-    location.hash = `#ajo/${encodeURIComponent(code)}`;
-  });
-
-  for (const form of document.querySelectorAll<HTMLFormElement>(".member-form")) {
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const current = route();
-      if (current.name !== "board") return;
-      const circle = decodeCircle(current.code);
-      if (!circle) return;
-      const index = Number(form.dataset.index ?? "-1");
-      const name = circle.members[index];
-      if (!name) return;
-      const key = `${current.code}:${name}`;
-      if (memberBusy.has(key)) return;
-      const input = form.querySelector("input");
-      const tx = input?.value ?? "";
-      memberTx.set(key, tx);
-      memberBusy.add(key);
-      memberResult.set(key, null);
-      notice = null;
-      draw();
-      void (async () => {
-        try {
-          const result = await checkPayment({
-            txInput: tx,
-            recipient: circle.collector,
-            expectedAmount: circle.amount,
-            token: circle.token,
-            network: circle.chain,
-          });
-          memberResult.set(key, result);
-          if (result.type === "verdict") {
-            saveCheck(store.storage, current.code, name, {
-              tx,
-              kind: result.verdict.kind,
-              reasons: result.verdict.reasons,
-              at: new Date().toISOString(),
-            });
-          }
-        } catch {
-          memberResult.set(key, {
-            type: "verdict",
-            verdict: {
-              kind: "CHECK AGAIN",
-              reasons: ["Could not check. Something went wrong on this phone. This is not marked not paid."],
-              explorer: null,
-            },
-          });
-        } finally {
-          memberBusy.delete(key);
-          draw();
-        }
-      })();
-    });
+    const encoded = encodeCircle(made.circle);
+    location.hash = `#ajo/${encodeURIComponent(encoded)}`;
+    return;
   }
 
-  document.querySelector("#copy-link")?.addEventListener("click", () => {
-    const current = model();
-    if (current.screen !== "ajo") return;
-    const done = (ok: boolean) => {
-      notice = ok ? "Link copied." : "Could not copy. Select the link from the address bar.";
-      draw();
-    };
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(current.shareUrl).then(
-        () => done(true),
-        () => done(false),
-      );
-    } else {
-      done(false);
-    }
-  });
+  if (!form.classList.contains("member-form")) return;
+  const current = route();
+  if (current.name !== "board") return;
+  const circle = decodeCircle(current.code);
+  if (!circle) return;
+  const index = Number(form.dataset.index ?? "-1");
+  const name = circle.members[index];
+  if (!name) return;
+  const tx = form.querySelector("input")?.value ?? "";
+  startMemberCheck(current.code, name, tx);
 }
+
+function onInput(event: Event): void {
+  const form = (event.target as HTMLElement | null)?.closest("#ajo-form");
+  if (!(form instanceof HTMLFormElement)) return;
+  syncAjoDraftFrom(form);
+}
+
+function onChange(event: Event): void {
+  const form = (event.target as HTMLElement | null)?.closest("#ajo-form");
+  if (!(form instanceof HTMLFormElement)) return;
+  syncAjoDraftFrom(form);
+  draw();
+}
+
+function onClick(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.id !== "copy-link") return;
+  const current = model();
+  if (current.screen !== "ajo") return;
+  const done = (ok: boolean) => {
+    notice = ok ? "Link copied." : "Could not copy. Select the link from the address bar.";
+    draw();
+  };
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(current.shareUrl).then(
+      () => done(true),
+      () => done(false),
+    );
+  } else {
+    done(false);
+  }
+}
+
+app.addEventListener("submit", onSubmit);
+app.addEventListener("input", onInput);
+app.addEventListener("change", onChange);
+app.addEventListener("click", onClick);
 
 window.addEventListener("hashchange", () => {
   notice = null;

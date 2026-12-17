@@ -1,4 +1,5 @@
 import { decodeAbiString } from "./abi";
+import { fetchWithTimeout } from "./fetchTimeout";
 import { transfersFromLogs, type RpcLog } from "./logs";
 import { CHAINS, tokenOn, type ChainName, type TokenId } from "./tokens";
 import type { ChainRead, Transfer } from "./types";
@@ -16,7 +17,7 @@ type Receipt = {
 export async function rpcCall(url: string, method: string, params: unknown[]): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchWithTimeout(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
